@@ -6,7 +6,6 @@ import {
   Code2,
   Cpu,
   Database,
-  Image as ImageIcon,
   MessageSquarePlus,
   Sparkles,
   SquarePen,
@@ -576,45 +575,12 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setShowModelDropdown(false);
-                          setShowAppearanceSheet(true);
-                        }}
-                        className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-[#CDD6F4] hover:bg-white/10"
-                      >
-                        <ImageIcon className="h-4 w-4 text-[#F59E0B]" />
-                        <span>Fond d’écran & Effet verre</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowModelDropdown(false);
-                          setActiveTab('rag');
-                        }}
-                        className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-[#CDD6F4] hover:bg-white/10"
-                      >
-                        <Database className="h-4 w-4 text-[#89B4FA]" />
-                        <span>Tableau de bord RAG ({documents.length})</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowModelDropdown(false);
                           setActiveTab('models');
                         }}
                         className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-[#CDD6F4] hover:bg-white/10"
                       >
                         <Cpu className="h-4 w-4 text-[#89B4FA]" />
-                        <span>Gérer les modèles (.task / .bin)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowModelDropdown(false);
-                          setActiveTab('android');
-                        }}
-                        className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-[#CDD6F4] hover:bg-white/10"
-                      >
-                        <Code2 className="h-4 w-4 text-[#F59E0B]" />
-                        <span>Code Android Kotlin (.zip)</span>
+                        <span>Gérer ou importer (.task / .bin)</span>
                       </button>
                     </div>
                   </>
@@ -665,6 +631,7 @@ export default function App() {
             isGenerating={isGenerating}
             onSendMessage={handleSendMessage}
             onQuickAttachFiles={handleIndexFiles}
+            onQuickImportSheets={handleImportCulturalSheets}
           />
         )}
 

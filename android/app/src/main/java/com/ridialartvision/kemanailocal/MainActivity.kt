@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.documentfile.provider.DocumentFile
 import com.ridialartvision.kemanailocal.llm.MediaPipeLlmEngine
 import com.ridialartvision.kemanailocal.rag.*
 import com.ridialartvision.kemanailocal.ui.*
@@ -107,7 +108,7 @@ private fun KemanMainApp(
     var activeScreen by remember { mutableStateOf(ActiveScreen.CHAT) }
     var activeConversationId by remember { mutableStateOf<String?>(null) }
     val messages by remember(activeConversationId) {
-        activeConversationId?.let { chatDao.observeMessages(it) } ?: flowOf(emptyList())
+        activeConversationId?.let { chatDao.observeMessages(it) } ?: flowOf(emptyList<MessageEntity>())
     }.collectAsState(initial = emptyList())
 
     var inputText by remember { mutableStateOf("") }
@@ -121,6 +122,7 @@ private fun KemanMainApp(
     var showModelDropdown by remember { mutableStateOf(false) }
     var showAppearanceDialog by remember { mutableStateOf(false) }
     var showTtsDialog by remember { mutableStateOf(false) }
+    var showImportOptionsDialog by remember { mutableStateOf(false) }
     var appearance by remember { mutableStateOf(GlassAppearanceState()) }
 
     var wallpaperBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -172,6 +174,44 @@ private fun KemanMainApp(
             }
             withContext(Dispatchers.Main) {
                 statusNotice = "$count document(s) indexé(s) hors-ligne."
+            }
+        }
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            val rootDir = DocumentFile.fromTreeUri(context, treeUri)
+            var count = 0
+            rootDir?.listFiles()?.forEach { child ->
+                val name = child.name ?: return@forEach
+                val ext = name.substringAfterLast('.', "").lowercase()
+                if (child.isFile && ext in DocumentExtractors.SUPPORTED_EXTENSIONS) {
+                    runCatching {
+                        val extracted = DocumentExtractors.extractText(context, child.uri, name)
+                        if (extracted.isNotBlank()) {
+                            val doc = DocumentEntity(
+                                id = UUID.randomUUID().toString(),
+                                name = name,
+                                folderPath = rootDir.name ?: "Dossier",
+                                extension = ext,
+                                sizeBytes = extracted.toByteArray().size.toLong(),
+                                fullText = extracted,
+                                chunkCount = 0,
+                                indexedAt = System.currentTimeMillis()
+                            )
+                            val chunks = BilingualRagEngine.chunkDocument(doc)
+                            ragDao.upsertDocument(doc.copy(chunkCount = chunks.size))
+                            ragDao.insertChunks(chunks)
+                            count++
+                        }
+                    }
+                }
+            }
+            withContext(Dispatchers.Main) {
+                statusNotice = "$count fichier(s) du dossier indexé(s)."
             }
         }
     }
@@ -407,21 +447,14 @@ private fun KemanMainApp(
                                     onDismissRequest = { showModelDropdown = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Fond d'écran & Effet verre") },
-                                        onClick = {
-                                            showModelDropdown = false
-                                            showAppearanceDialog = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Tableau de bord RAG (${documents.size})") },
-                                        onClick = {
-                                            showModelDropdown = false
-                                            activeScreen = ActiveScreen.RAG
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Modèles MediaPipe (.task / .bin)") },
+                                        text = {
+                                            Text(
+                                                if (llmEngine.isModelLoaded())
+                                                    "Modèle actif : ${llmEngine.loadedModelName ?: "Gemma"}"
+                                                else
+                                                    "Aucun modèle chargé (Importer .task / .bin)"
+                                            )
+                                        },
                                         onClick = {
                                             showModelDropdown = false
                                             activeScreen = ActiveScreen.MODELS
@@ -699,8 +732,8 @@ private fun KemanMainApp(
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    IconButton(onClick = { documentPicker.launch(arrayOf("*/*")) }) {
-                                        Icon(Icons.Default.Add, contentDescription = "Ajouter fichier", tint = Color(0xFFCDD6F4))
+                                    IconButton(onClick = { showImportOptionsDialog = true }) {
+                                        Icon(Icons.Default.Add, contentDescription = "Options d'importation", tint = Color(0xFFCDD6F4))
                                     }
                                     TextField(
                                         value = inputText,
@@ -783,6 +816,56 @@ private fun KemanMainApp(
             confirmButton = {
                 TextButton(onClick = { showTtsDialog = false }) {
                     Text("Fermer", color = Color(0xFFF59E0B))
+                }
+            }
+        )
+    }
+
+    if (showImportOptionsDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportOptionsDialog = false },
+            containerColor = Color(0xFF161624),
+            title = { Text("Importer dans le RAG local", color = Color(0xFFCDD6F4)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "Documents (.pdf, .docx)" to arrayOf(
+                            "application/pdf",
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        ),
+                        "Textes & Notes (.txt, .md)" to arrayOf("text/plain", "text/markdown"),
+                        "Sous-titres & Paroles (.srt, .vtt, .lrc)" to arrayOf("*/*"),
+                        "Données structurées (.json, .csv)" to arrayOf("application/json", "text/csv", "text/comma-separated-values"),
+                        "Tous formats compatibles" to arrayOf("*/*")
+                    ).forEach { (label, mimes) ->
+                        OutlinedButton(
+                            onClick = {
+                                showImportOptionsDialog = false
+                                documentPicker.launch(mimes)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(label, color = Color(0xFFCDD6F4))
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            showImportOptionsDialog = false
+                            folderPicker.launch(null)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF59E0B),
+                            contentColor = Color(0xFF11111B)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Explorer un dossier complet")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showImportOptionsDialog = false }) {
+                    Text("Annuler", color = Color(0xFFA6ADC8))
                 }
             }
         )

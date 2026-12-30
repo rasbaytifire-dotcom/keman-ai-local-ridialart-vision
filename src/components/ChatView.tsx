@@ -6,8 +6,11 @@ import {
   Check,
   Copy,
   CornerDownRight,
+  FileCode2,
   FileDown,
+  FileSpreadsheet,
   FileText,
+  FolderPlus,
   Pause,
   Play,
   Plus,
@@ -15,6 +18,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Subtitles,
   Volume2,
   X,
 } from 'lucide-react';
@@ -43,6 +47,7 @@ interface ChatViewProps {
   isGenerating: boolean;
   onSendMessage: (text: string) => Promise<void>;
   onQuickAttachFiles: (files: FileList) => Promise<void>;
+  onQuickImportSheets: (files: FileList) => Promise<void>;
 }
 
 const SUGGESTIONS = [
@@ -67,12 +72,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
   isGenerating,
   onSendMessage,
   onQuickAttachFiles,
+  onQuickImportSheets,
 }) => {
   const [input, setInput] = useState('');
   const [composerMode, setComposerMode] = useState<'chat' | 'task'>('chat');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [voxArtContent, setVoxArtContent] = useState<string | null>(null);
   const [showTtsModal, setShowTtsModal] = useState(false);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [acceptFilter, setAcceptFilter] = useState(
+    '.txt,.md,.srt,.vtt,.json,.csv,.lrc,.pdf,.docx'
+  );
   const [ttsSettings, setTtsSettings] = useState<TtsSettings>(() => loadTtsSettings());
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -81,6 +91,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileAttachRef = useRef<HTMLInputElement>(null);
+  const folderAttachRef = useRef<HTMLInputElement>(null);
+  const sheetAttachRef = useRef<HTMLInputElement>(null);
 
   const glassStyle: React.CSSProperties = {
     backgroundColor: `rgba(22, 22, 36, ${appearance.glassOpacity})`,
@@ -155,6 +167,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
     e.target.value = '';
   };
 
+  const handleSheetAttachChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || e.target.files.length === 0) return;
+    await onQuickImportSheets(e.target.files);
+    setNotice('Fiche culturelle ajoutée à la mémoire RAG permanente.');
+    setTimeout(() => setNotice(null), 3500);
+    e.target.value = '';
+  };
+
+  const triggerFilePicker = (accept: string) => {
+    setAcceptFilter(accept);
+    setShowAttachMenu(false);
+    setTimeout(() => fileAttachRef.current?.click(), 0);
+  };
+
   const renderUniqueCitations = (citations: SourceCitation[]) => {
     const map = new Map<string, SourceCitation>();
     for (const c of citations) {
@@ -172,9 +198,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
         ref={fileAttachRef}
         type="file"
         multiple
-        accept=".txt,.md,.srt,.vtt,.json,.csv,.lrc,.pdf,.docx"
+        accept={acceptFilter}
         className="hidden"
         onChange={(e) => void handleAttachChange(e)}
+      />
+      <input
+        ref={folderAttachRef}
+        type="file"
+        multiple
+        webkitdirectory=""
+        className="hidden"
+        onChange={(e) => void handleAttachChange(e)}
+      />
+      <input
+        ref={sheetAttachRef}
+        type="file"
+        multiple
+        accept=".json,.md"
+        className="hidden"
+        onChange={(e) => void handleSheetAttachChange(e)}
       />
 
       {/* Bannière discrète de lecture / export */}
@@ -415,6 +457,128 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           </div>
 
+          {/* Menu d'importation (+) listant tous les formats supportés */}
+          {showAttachMenu && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowAttachMenu(false)}
+              />
+              <div
+                className="relative z-50 rounded-3xl border border-white/15 p-3 shadow-2xl"
+                style={{
+                  backgroundColor: `rgba(20, 20, 34, ${Math.max(0.82, appearance.glassOpacity)})`,
+                  backdropFilter: `blur(${Math.max(20, appearance.glassBlurPx)}px)`,
+                  WebkitBackdropFilter: `blur(${Math.max(20, appearance.glassBlurPx)}px)`,
+                }}
+              >
+                <div className="flex items-center justify-between px-2 pb-2 mb-1.5 border-b border-white/10">
+                  <span className="text-xs font-semibold text-[#CDD6F4]">
+                    Importer dans la mémoire RAG locale
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAttachMenu(false)}
+                    className="p-1 rounded-full text-[#A6ADC8] hover:bg-white/10"
+                    aria-label="Fermer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => triggerFilePicker('.pdf,.docx')}
+                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-white/10 transition-colors"
+                  >
+                    <FileText className="h-4.5 w-4.5 shrink-0 text-[#F59E0B]" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#CDD6F4]">Documents PDF & Word</p>
+                      <p className="text-[11px] font-mono text-[#A6ADC8]">.pdf · .docx</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => triggerFilePicker('.txt,.md')}
+                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-white/10 transition-colors"
+                  >
+                    <FileCode2 className="h-4.5 w-4.5 shrink-0 text-[#89B4FA]" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#CDD6F4]">Textes & Notes</p>
+                      <p className="text-[11px] font-mono text-[#A6ADC8]">.txt · .md</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => triggerFilePicker('.srt,.vtt,.lrc')}
+                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-white/10 transition-colors"
+                  >
+                    <Subtitles className="h-4.5 w-4.5 shrink-0 text-[#F59E0B]" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#CDD6F4]">Sous-titres & Paroles</p>
+                      <p className="text-[11px] font-mono text-[#A6ADC8]">.srt · .vtt · .lrc</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => triggerFilePicker('.json,.csv')}
+                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-white/10 transition-colors"
+                  >
+                    <FileSpreadsheet className="h-4.5 w-4.5 shrink-0 text-[#89B4FA]" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#CDD6F4]">Données structurées</p>
+                      <p className="text-[11px] font-mono text-[#A6ADC8]">.json · .csv</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      folderAttachRef.current?.click();
+                    }}
+                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-white/10 transition-colors"
+                  >
+                    <FolderPlus className="h-4.5 w-4.5 shrink-0 text-[#F59E0B]" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#CDD6F4]">Explorer un dossier</p>
+                      <p className="text-[11px] text-[#A6ADC8]">Indexer tout le répertoire</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      sheetAttachRef.current?.click();
+                    }}
+                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-white/10 transition-colors"
+                  >
+                    <BookOpen className="h-4.5 w-4.5 shrink-0 text-[#89B4FA]" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#CDD6F4]">Fiche culturelle FR/WO</p>
+                      <p className="text-[11px] font-mono text-[#A6ADC8]">.json · .md</p>
+                    </div>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerFilePicker('.txt,.md,.srt,.vtt,.json,.csv,.lrc,.pdf,.docx')
+                  }
+                  className="mt-2 w-full rounded-xl border border-white/10 bg-white/5 py-2 text-xs font-medium text-[#CDD6F4] hover:bg-white/10 transition-colors"
+                >
+                  Ouvrir l’explorateur (tous formats compatibles)
+                </button>
+              </div>
+            </>
+          )}
+
           {/* Barre pilule en verre */}
           <form
             onSubmit={(e) => void handleSubmit(e)}
@@ -423,10 +587,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
           >
             <button
               type="button"
-              onClick={() => fileAttachRef.current?.click()}
-              className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full text-[#CDD6F4] hover:bg-white/10 transition-colors shrink-0"
-              title="Indexer un document local (.pdf, .docx, .txt, .md...)"
-              aria-label="Ajouter un fichier"
+              onClick={() => setShowAttachMenu((v) => !v)}
+              className={`min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full transition-colors shrink-0 ${
+                showAttachMenu
+                  ? 'bg-[#F59E0B] text-[#11111B]'
+                  : 'text-[#CDD6F4] hover:bg-white/10'
+              }`}
+              title="Afficher les types de fichiers à importer"
+              aria-label="Afficher les options d'importation"
             >
               <Plus className="h-5 w-5" />
             </button>

@@ -59,8 +59,8 @@ dependencies {
     // Google MediaPipe LLM Inference (100 % hors-ligne)
     implementation("com.google.mediapipe:tasks-genai:0.10.27")
 
-    // Persistance locale Room / SQLite
-    val roomVersion = "2.6.1"
+    // Persistance locale Room / SQLite (2.7.1 compatible Kotlin 2.1 + KSP)
+    val roomVersion = "2.7.1"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")

@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configurer JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -35,7 +35,7 @@ jobs:
 
       - name: Compiler l'APK Debug
         working-directory: android
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Publier l'APK en téléchargement
         uses: actions/upload-artifact@v4

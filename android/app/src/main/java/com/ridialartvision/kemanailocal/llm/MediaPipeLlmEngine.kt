@@ -6,6 +6,7 @@ import android.os.Environment
 import android.os.StatFs
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
+import com.google.mediapipe.tasks.genai.llminference.ProgressListener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -73,14 +74,16 @@ class MediaPipeLlmEngine(private val context: Context) {
         }
         try {
             activeSession.addQueryChunk(promptWithContext)
-            activeSession.generateResponseAsync { partialResult, done ->
-                if (!partialResult.isNullOrEmpty()) {
-                    trySend(partialResult)
+            activeSession.generateResponseAsync(
+                ProgressListener<String> { partialResult, done ->
+                    if (!partialResult.isNullOrEmpty()) {
+                        trySend(partialResult)
+                    }
+                    if (done) {
+                        close()
+                    }
                 }
-                if (done) {
-                    close()
-                }
-            }
+            )
         } catch (e: Exception) {
             close(e)
         }
