@@ -118,15 +118,19 @@ object BilingualRagEngine {
 
     fun findMatchingDocument(query: String, documents: List<DocumentEntity>): DocumentEntity? {
         val tokens = tokenize(query)
-        return documents.maxByOrNull { doc ->
+        if (tokens.isEmpty()) return null
+        return documents.maxByOrNull { doc: DocumentEntity ->
             val normName = normalize(doc.name)
-            tokens.sumOf { t ->
-                when {
+            val normBody = normalize(doc.fullText)
+            var score = 0
+            for (t in tokens) {
+                score += when {
                     normName.contains(t) -> 3
-                    normalize(doc.fullText).contains(t) -> 1
+                    normBody.contains(t) -> 1
                     else -> 0
                 }
             }
+            score
         }?.takeIf { doc ->
             val normName = normalize(doc.name)
             tokens.any { t -> normName.contains(t) }
