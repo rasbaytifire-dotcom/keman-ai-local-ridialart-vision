@@ -1,0 +1,6 @@
+{
+  "name": "Keman AI Local — Studio RidiaLArt-Vision",
+  "description": "Assistant conversationnel IA 100 % hors-ligne avec moteur RAG local bilingue français/wolof, passerelle VoxArt Studio et code source natif Android Kotlin + Jetpack Compose.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
