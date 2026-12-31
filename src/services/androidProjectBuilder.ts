@@ -301,6 +301,9 @@ interface RagDao {
     @Query("SELECT COUNT(*) FROM document_chunks")
     fun observeChunkCount(): Flow<Int>
 
+    @Query("SELECT * FROM indexed_documents WHERE name = :name AND folderPath = :folderPath LIMIT 1")
+    suspend fun findDocumentByNameAndFolder(name: String, folderPath: String): DocumentEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDocument(doc: DocumentEntity)
 
@@ -517,6 +520,27 @@ object BilingualRagEngine {
                 RagCitation(chunk.documentId, chunk.documentName, chunk.folderPath, chunk.chunkIndex, score, chunk.text.take(200))
             } else null
         }.sortedByDescending { it.score }.take(topK)
+    }
+
+    fun findMatchingDocument(query: String, documents: List<DocumentEntity>): DocumentEntity? {
+        val tokens = tokenize(query)
+        if (tokens.isEmpty()) return null
+        return documents.maxByOrNull { doc: DocumentEntity ->
+            val normName = normalize(doc.name)
+            val normBody = normalize(doc.fullText)
+            var score = 0
+            for (t in tokens) {
+                score += when {
+                    normName.contains(t) -> 3
+                    normBody.contains(t) -> 1
+                    else -> 0
+                }
+            }
+            score
+        }?.takeIf { doc ->
+            val normName = normalize(doc.name)
+            tokens.any { t -> normName.contains(t) }
+        }
     }
 }`,
   },

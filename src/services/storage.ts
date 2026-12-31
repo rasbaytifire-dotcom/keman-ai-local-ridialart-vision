@@ -291,6 +291,22 @@ export async function removeIndexedDocument(documentId: string): Promise<void> {
   }
 }
 
+export async function deduplicateIndexedDocuments(): Promise<number> {
+  const docs = await loadAllDocuments();
+  const seenKeys = new Set<string>();
+  let removedCount = 0;
+  for (const doc of docs) {
+    const key = `${doc.folderPath}/${doc.name}`.toLowerCase();
+    if (seenKeys.has(key)) {
+      await removeIndexedDocument(doc.id);
+      removedCount++;
+    } else {
+      seenKeys.add(key);
+    }
+  }
+  return removedCount;
+}
+
 export async function loadKnowledgeSheets(): Promise<KnowledgeSheet[]> {
   const sheets = await getAllFromStore<KnowledgeSheet>(STORES.SHEETS);
   return sheets.sort((a, b) => b.importedAt - a.importedAt);

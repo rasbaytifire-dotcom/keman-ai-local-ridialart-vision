@@ -46,16 +46,25 @@ class MediaPipeLlmEngine(private val context: Context) {
         withContext(Dispatchers.IO) {
             runCatching {
                 require(modelFile.exists()) { "Modèle introuvable : ${modelFile.absolutePath}" }
-                require(modelFile.extension.lowercase() in listOf("task", "bin")) {
-                    "Format non supporté : .${modelFile.extension}"
+                require(modelFile.length() > 1024 * 1024) { 
+                    "Fichier modèle invalide ou incomplet (${modelFile.length()} o). Un modèle MediaPipe Gemma fait généralement entre 1 et 3 Go." 
                 }
                 close()
-                val options = LlmInference.LlmInferenceOptions.builder()
-                    .setModelPath(modelFile.absolutePath)
-                    .setMaxTokens(maxTokens)
-                    .setPreferredBackend(LlmInference.Backend.GPU)
-                    .build()
-                val engine = LlmInference.createFromOptions(context, options)
+                val engine = runCatching {
+                    val gpuOptions = LlmInference.LlmInferenceOptions.builder()
+                        .setModelPath(modelFile.absolutePath)
+                        .setMaxTokens(maxTokens)
+                        .setPreferredBackend(LlmInference.Backend.GPU)
+                        .build()
+                    LlmInference.createFromOptions(context, gpuOptions)
+                }.getOrElse {
+                    val cpuOptions = LlmInference.LlmInferenceOptions.builder()
+                        .setModelPath(modelFile.absolutePath)
+                        .setMaxTokens(maxTokens)
+                        .setPreferredBackend(LlmInference.Backend.CPU)
+                        .build()
+                    LlmInference.createFromOptions(context, cpuOptions)
+                }
                 val sessionOptions = LlmInferenceSession.LlmInferenceSessionOptions.builder()
                     .setTopK(40)
                     .setTemperature(0.65f)

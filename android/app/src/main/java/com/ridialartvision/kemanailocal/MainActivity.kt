@@ -21,6 +21,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -154,11 +155,16 @@ private fun KemanMainApp(
                 runCatching {
                     val extracted = DocumentExtractors.extractText(context, uri, fileName)
                     if (extracted.isNotBlank()) {
-                        val docId = UUID.randomUUID().toString()
+                        val folderPath = "Stockage/Documents"
+                        val existing = ragDao.findDocumentByNameAndFolder(fileName, folderPath)
+                        val docId = existing?.id ?: UUID.randomUUID().toString()
+                        if (existing != null) {
+                            ragDao.deleteChunksForDocument(docId)
+                        }
                         val doc = DocumentEntity(
                             id = docId,
                             name = fileName,
-                            folderPath = "Stockage/Documents",
+                            folderPath = folderPath,
                             extension = fileName.substringAfterLast('.', "txt"),
                             sizeBytes = extracted.toByteArray().size.toLong(),
                             fullText = extracted,
@@ -173,7 +179,7 @@ private fun KemanMainApp(
                 }
             }
             withContext(Dispatchers.Main) {
-                statusNotice = "$count document(s) indexé(s) hors-ligne."
+                statusNotice = "$count document(s) indexé(s) hors-ligne (sans redondance)."
             }
         }
     }
@@ -192,10 +198,16 @@ private fun KemanMainApp(
                     runCatching {
                         val extracted = DocumentExtractors.extractText(context, child.uri, name)
                         if (extracted.isNotBlank()) {
+                            val folder = rootDir.name ?: "Dossier"
+                            val existing = ragDao.findDocumentByNameAndFolder(name, folder)
+                            val docId = existing?.id ?: UUID.randomUUID().toString()
+                            if (existing != null) {
+                                ragDao.deleteChunksForDocument(docId)
+                            }
                             val doc = DocumentEntity(
-                                id = UUID.randomUUID().toString(),
+                                id = docId,
                                 name = name,
-                                folderPath = rootDir.name ?: "Dossier",
+                                folderPath = folder,
                                 extension = ext,
                                 sizeBytes = extracted.toByteArray().size.toLong(),
                                 fullText = extracted,
@@ -222,15 +234,55 @@ private fun KemanMainApp(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch(Dispatchers.IO) {
             val fileName = queryFileName(context, uri) ?: "gemma_local.task"
+            val totalBytes = queryFileSize(context, uri)
             val destFile = File(context.filesDir, fileName)
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                destFile.outputStream().use { output -> input.copyTo(output) }
+
+            withContext(Dispatchers.Main) {
+                modelStatusMsg = "Préparation de la copie du modèle (${String.format("%.1f Go", totalBytes / (1024.0*1024.0*1024.0))})…"
             }
+
+            val copySuccess = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    destFile.outputStream().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var bytesCopied = 0L
+                        var bytes: Int
+                        var lastPercent = -1
+                        while (input.read(buffer).also { bytes = it } >= 0) {
+                            output.write(buffer, 0, bytes)
+                            bytesCopied += bytes
+                            if (totalBytes > 0) {
+                                val percent = ((bytesCopied * 100) / totalBytes).toInt()
+                                if (percent / 5 > lastPercent / 5) {
+                                    lastPercent = percent
+                                    val copiedGb = bytesCopied.toDouble() / (1024.0 * 1024.0 * 1024.0)
+                                    val totalGb = totalBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+                                    withContext(Dispatchers.Main) {
+                                        modelStatusMsg = "Copie en cours : $percent% (${String.format("%.2f", copiedGb)} / ${String.format("%.2f", totalGb)} Go)"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }.isSuccess
+
+            if (!copySuccess || destFile.length() == 0L) {
+                withContext(Dispatchers.Main) {
+                    modelStatusMsg = "Erreur : Échec de la copie du fichier modèle depuis le stockage."
+                }
+                return@launch
+            }
+
+            withContext(Dispatchers.Main) {
+                modelStatusMsg = "Modèle copié ! Initialisation du moteur MediaPipe en RAM…"
+            }
+
             val result = llmEngine.loadModel(destFile)
             withContext(Dispatchers.Main) {
                 modelStatusMsg = result.fold(
-                    onSuccess = { "Modèle activé : $fileName" },
-                    onFailure = { "Erreur chargement : ${it.message}" }
+                    onSuccess = { "Modèle activé avec succès : $fileName" },
+                    onFailure = { "Erreur chargement MediaPipe : ${it.localizedMessage ?: it.message}" }
                 )
             }
         }
@@ -416,7 +468,7 @@ private fun KemanMainApp(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.systemBars)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
             ) {
                 // Barre supérieure épurée style Gemini
                 Row(
@@ -594,8 +646,18 @@ private fun KemanMainApp(
                                     }
                                 }
                             } else {
+                                val listState = rememberLazyListState()
+                                LaunchedEffect(messages.size, streamingPreview.length) {
+                                    if (messages.isNotEmpty()) {
+                                        listState.animateScrollToItem(messages.size - 1)
+                                    }
+                                }
                                 LazyColumn(
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                                    state = listState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .imeNestedScroll()
+                                        .padding(horizontal = 14.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                     contentPadding = PaddingValues(vertical = 12.dp)
                                 ) {
@@ -747,7 +809,7 @@ private fun KemanMainApp(
                                             focusedTextColor = Color.White,
                                             unfocusedTextColor = Color.White
                                         ),
-                                        singleLine = true,
+                                        maxLines = 4,
                                         modifier = Modifier.weight(1f)
                                     )
                                     IconButton(onClick = { showTtsDialog = true }) {
@@ -829,14 +891,11 @@ private fun KemanMainApp(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        "Documents (.pdf, .docx)" to arrayOf(
-                            "application/pdf",
-                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                        ),
-                        "Textes & Notes (.txt, .md)" to arrayOf("text/plain", "text/markdown"),
+                        "Documents (.pdf, .docx)" to arrayOf("*/*"),
+                        "Textes & Notes (.txt, .md)" to arrayOf("*/*"),
                         "Sous-titres & Paroles (.srt, .vtt, .lrc)" to arrayOf("*/*"),
-                        "Données structurées (.json, .csv)" to arrayOf("application/json", "text/csv", "text/comma-separated-values"),
-                        "Tous formats compatibles" to arrayOf("*/*")
+                        "Données structurées (.json, .csv)" to arrayOf("*/*"),
+                        "Tous formats compatibles (.pdf,.docx,.txt,.md,.srt,.json,.csv)" to arrayOf("*/*")
                     ).forEach { (label, mimes) ->
                         OutlinedButton(
                             onClick = {
@@ -880,6 +939,16 @@ private fun queryFileName(context: Context, uri: Uri): String? {
         }
     }
     return uri.lastPathSegment
+}
+
+private fun queryFileSize(context: Context, uri: Uri): Long {
+    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+        if (cursor.moveToFirst() && sizeIndex >= 0) {
+            return cursor.getLong(sizeIndex)
+        }
+    }
+    return -1L
 }
 
 private fun buildOfflineRagFallback(

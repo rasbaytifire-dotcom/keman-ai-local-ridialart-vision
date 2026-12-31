@@ -82,6 +82,9 @@ interface RagDao {
     @Query("SELECT COUNT(*) FROM document_chunks")
     fun observeChunkCount(): Flow<Int>
 
+    @Query("SELECT * FROM indexed_documents WHERE name = :name AND folderPath = :folderPath LIMIT 1")
+    suspend fun findDocumentByNameAndFolder(name: String, folderPath: String): DocumentEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDocument(doc: DocumentEntity)
 

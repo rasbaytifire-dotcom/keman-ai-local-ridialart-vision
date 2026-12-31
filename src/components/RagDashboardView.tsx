@@ -8,8 +8,10 @@ import {
   Layers,
   RefreshCw,
   Search,
+  ShieldCheck,
   Trash2,
   Upload,
+  Cloud,
   X,
 } from 'lucide-react';
 import type {
@@ -30,6 +32,7 @@ interface RagDashboardViewProps {
   onImportCulturalSheets: (files: FileList | File[]) => Promise<void>;
   onReindexAll: () => Promise<void>;
   onReindexSingle: (docId: string) => Promise<void>;
+  onDeduplicate: () => Promise<void>;
   onDeleteDocument: (docId: string) => Promise<void>;
   onDeleteSheet: (sheetId: string) => Promise<void>;
   onClearAllIndex: () => Promise<void>;
@@ -55,6 +58,7 @@ export const RagDashboardView: React.FC<RagDashboardViewProps> = ({
   onImportCulturalSheets,
   onReindexAll,
   onReindexSingle,
+  onDeduplicate,
   onDeleteDocument,
   onDeleteSheet,
   onClearAllIndex,
@@ -68,6 +72,17 @@ export const RagDashboardView: React.FC<RagDashboardViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const sheetInputRef = useRef<HTMLInputElement>(null);
+
+  const duplicateCount = useMemo(() => {
+    const seen = new Set<string>();
+    let dupes = 0;
+    for (const doc of documents) {
+      const key = `${doc.folderPath}/${doc.name}`.toLowerCase();
+      if (seen.has(key)) dupes++;
+      else seen.add(key);
+    }
+    return dupes;
+  }, [documents]);
 
   // Calcul réaliste de la taille totale persistée dans la base locale (équivalent Room/SQLite)
   const roomDbBytes = useMemo(() => {
@@ -305,6 +320,17 @@ export const RagDashboardView: React.FC<RagDashboardViewProps> = ({
           >
             <RefreshCw className={`h-3.5 w-3.5 text-[#89B4FA] ${isIndexing ? 'animate-spin' : ''}`} />
             Mettre à jour l’index
+          </button>
+
+          <button
+            type="button"
+            disabled={isIndexing || documents.length === 0}
+            onClick={() => void onDeduplicate()}
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-[#313244] bg-[#1E1E2E] px-3.5 py-2 text-xs font-medium text-[#CDD6F4] hover:border-[#F59E0B] disabled:opacity-40 transition-colors whitespace-nowrap"
+            title="Vérifier et éliminer les documents en doublon"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-[#F59E0B]" />
+            {duplicateCount > 0 ? `Purger ${duplicateCount} doublon${duplicateCount > 1 ? 's' : ''}` : 'Vérifier redondances'}
           </button>
 
           {!confirmClear ? (

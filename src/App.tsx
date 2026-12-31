@@ -23,6 +23,7 @@ import type {
   SavedLocalFile,
 } from './types/keman';
 import {
+  deduplicateIndexedDocuments,
   deleteConversation,
   deleteKnowledgeSheet,
   deleteSavedOutputFile,
@@ -267,8 +268,14 @@ export default function App() {
               ? relPath.split('/').slice(0, -1).join('/')
               : 'Documents/Importes';
 
+          // Anti-redondance : réutilisation de l'ID existant pour éviter les doublons
+          const existingDoc = documents.find(
+            (d) => d.name === file.name && d.folderPath === folderPath
+          );
+          const docId = existingDoc ? existingDoc.id : `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
           const doc: IndexedDocument = {
-            id: `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            id: docId,
             name: file.name,
             folderPath,
             extension,
@@ -286,9 +293,24 @@ export default function App() {
 
       await reloadAllData();
       setRagStatusBanner(
-        `${indexedCount} fichier${indexedCount > 1 ? 's' : ''} indexé${indexedCount > 1 ? 's' : ''} dans la base locale${
-          skippedCount > 0 ? ` (${skippedCount} ignoré${skippedCount > 1 ? 's' : ''})` : ''
+        `${indexedCount} fichier${indexedCount > 1 ? 's' : ''} indexé${indexedCount > 1 ? 's' : ''} dans la base locale (redondances vérifiées)${
+          skippedCount > 0 ? ` · ${skippedCount} ignoré${skippedCount > 1 ? 's' : ''}` : ''
         }.`
+      );
+    } finally {
+      setIsIndexing(false);
+    }
+  };
+
+  const handleDeduplicateDocuments = async () => {
+    setIsIndexing(true);
+    try {
+      const purged = await deduplicateIndexedDocuments();
+      await reloadAllData();
+      setRagStatusBanner(
+        purged > 0
+          ? `${purged} document${purged > 1 ? 's' : ''} redondant${purged > 1 ? 's purgé' : ' purgé'}${purged > 1 ? 's' : ''} avec succès.`
+          : 'Contrôle anti-redondance terminé : aucun doublon trouvé.'
       );
     } finally {
       setIsIndexing(false);
@@ -655,6 +677,7 @@ export default function App() {
               onImportCulturalSheets={handleImportCulturalSheets}
               onReindexAll={handleReindexAll}
               onReindexSingle={handleReindexSingle}
+              onDeduplicate={handleDeduplicateDocuments}
               onDeleteDocument={handleDeleteDocument}
               onDeleteSheet={handleDeleteSheet}
               onClearAllIndex={handleClearAllIndex}
