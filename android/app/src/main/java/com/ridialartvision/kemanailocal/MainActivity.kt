@@ -244,7 +244,7 @@ private fun KemanMainApp(
             val copySuccess = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     destFile.outputStream().use { output ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        val buffer = ByteArray(8192)
                         var bytesCopied = 0L
                         var bytes: Int
                         var lastPercent = -1
