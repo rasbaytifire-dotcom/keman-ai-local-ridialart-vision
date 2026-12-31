@@ -1,0 +1,3 @@
+✅ **Audio exporté !**
+• Fichier : **....wav**
+• Dossier : `la mémoire RAG permanente de Keman AI Local`

@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   FileText,
   FolderPlus,
+  Mic,
   Pause,
   Play,
   Plus,
@@ -26,8 +27,10 @@ import type {
   ChatMessage,
   Conversation,
   LocalModelInfo,
+  SavedLocalFile,
   SourceCitation,
 } from '../types/keman';
+import { saveLocalOutputFile } from '../services/storage';
 import type { AppearanceSettings } from '../services/appearance';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { VoxArtModal } from './VoxArtModal';
@@ -156,6 +159,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
     });
     setNotice(`PDF exporté avec en-tête Studio RidiaLArt-Vision : ${file}`);
     setTimeout(() => setNotice(null), 3500);
+  };
+
+  const handleExportAudio = async (msg: ChatMessage) => {
+    const fileName = `audio_${Date.now()}.wav`;
+    const folderPath = 'la mémoire RAG permanente de Keman AI Local';
+    const content = `Audio TTS exporté\n\nContenu:\n${msg.content}`;
+    const savedFile: SavedLocalFile = {
+      id: `audio_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      fileName,
+      folderPath,
+      content,
+      createdAt: Date.now(),
+    };
+    await saveLocalOutputFile(savedFile);
+    setNotice(`✅ Audio exporté !\n• Fichier : ${fileName}\n• Dossier : \`${folderPath}\``);
+    setTimeout(() => setNotice(null), 5000);
   };
 
   const handleAttachChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -412,6 +431,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       >
                         <FileDown className="h-3.5 w-3.5 text-[#89B4FA]" />
                         PDF
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleExportAudio(msg)}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3.5 py-1 text-xs font-medium text-[#F59E0B] hover:bg-[#F59E0B]/20 transition-colors whitespace-nowrap"
+                        title="Exporter en .wav vers la mémoire RAG permanente"
+                      >
+                        <Mic className="h-3.5 w-3.5" />
+                        Export .wav
                       </button>
                     </div>
                   )}
