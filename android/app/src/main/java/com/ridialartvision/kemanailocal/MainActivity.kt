@@ -234,56 +234,39 @@ private fun KemanMainApp(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch(Dispatchers.IO) {
             val fileName = queryFileName(context, uri) ?: "gemma_local.task"
-            val totalBytes = queryFileSize(context, uri)
             val destFile = File(context.filesDir, fileName)
 
             withContext(Dispatchers.Main) {
-                modelStatusMsg = "Préparation de la copie du modèle (${String.format("%.1f Go", totalBytes / (1024.0*1024.0*1024.0))})…"
+                modelStatusMsg = "Copie et initialisation du modèle en cours…"
             }
 
             val copySuccess = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     destFile.outputStream().use { output ->
-                        val buffer = ByteArray(8192)
-                        var bytesCopied = 0L
-                        var bytes: Int
-                        var lastPercent = -1
-                        while (input.read(buffer).also { bytes = it } >= 0) {
-                            output.write(buffer, 0, bytes)
-                            bytesCopied += bytes
-                            if (totalBytes > 0) {
-                                val percent = ((bytesCopied * 100) / totalBytes).toInt()
-                                if (percent / 5 > lastPercent / 5) {
-                                    lastPercent = percent
-                                    val copiedGb = bytesCopied.toDouble() / (1024.0 * 1024.0 * 1024.0)
-                                    val totalGb = totalBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
-                                    withContext(Dispatchers.Main) {
-                                        modelStatusMsg = "Copie en cours : $percent% (${String.format("%.2f", copiedGb)} / ${String.format("%.2f", totalGb)} Go)"
-                                    }
-                                }
-                            }
-                        }
+                        input.copyTo(output)
                     }
                 }
             }.isSuccess
 
-            if (!copySuccess || destFile.length() == 0L) {
+            if (!copySuccess || !destFile.exists() || destFile.length() == 0L) {
                 withContext(Dispatchers.Main) {
-                    modelStatusMsg = "Erreur : Échec de la copie du fichier modèle depuis le stockage."
+                    modelStatusMsg = "Erreur : Échec de la copie du fichier modèle."
                 }
                 return@launch
             }
 
             withContext(Dispatchers.Main) {
-                modelStatusMsg = "Modèle copié ! Initialisation du moteur MediaPipe en RAM…"
+                modelStatusMsg = "Modèle copié ! Initialisation MediaPipe..."
             }
 
             val result = llmEngine.loadModel(destFile)
             withContext(Dispatchers.Main) {
-                modelStatusMsg = result.fold(
-                    onSuccess = { "Modèle activé avec succès : $fileName" },
-                    onFailure = { "Erreur chargement MediaPipe : ${it.localizedMessage ?: it.message}" }
-                )
+                modelStatusMsg = if (result.isSuccess) {
+                    "Modèle activé avec succès : $fileName"
+                } else {
+                    val err = result.exceptionOrNull()
+                    "Erreur chargement : ${err?.localizedMessage ?: err?.message ?: "Inconnue"}"
+                }
             }
         }
     }
